@@ -1,0 +1,367 @@
+{% extends 'base.html' %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Overview</h1>
+        <p class="page-subtitle">Sales performance, inventory health, and recent billing activity.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('reports.export_pdf') }}" class="btn btn-outline-secondary">
+            <i class="fas fa-download me-1"></i> Export Report
+        </a>
+        <a href="{{ url_for('billing.index') }}" class="btn btn-primary">
+            <i class="fas fa-plus me-1"></i> New Bill
+        </a>
+    </div>
+</div>
+
+<!-- Primary Financial KPIs -->
+<div class="row g-3 mb-3">
+    <div class="col-xl-3 col-sm-6">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="kpi-label">Today's Sales</div>
+                    <div class="kpi-value">{{ company.currency_symbol }}{{ "{:,.2f}".format(metrics.today_sales) }}</div>
+                </div>
+                <span class="card-icon-wrapper icon-chip-primary"><i class="fas fa-receipt"></i></span>
+            </div>
+            <div class="kpi-meta">Current day total</div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-sm-6">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="kpi-label">Monthly Sales</div>
+                    <div class="kpi-value">{{ company.currency_symbol }}{{ "{:,.2f}".format(metrics.monthly_sales) }}</div>
+                </div>
+                <span class="card-icon-wrapper icon-chip-success"><i class="fas fa-chart-line"></i></span>
+            </div>
+            <div class="kpi-meta">Current month total</div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-sm-6">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="kpi-label">Yearly Sales</div>
+                    <div class="kpi-value">{{ company.currency_symbol }}{{ "{:,.2f}".format(metrics.yearly_sales) }}</div>
+                </div>
+                <span class="card-icon-wrapper icon-chip-neutral"><i class="fas fa-calendar"></i></span>
+            </div>
+            <div class="kpi-meta">Year-to-date revenue</div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-sm-6">
+        <div class="kpi-card">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div>
+                    <div class="kpi-label">Estimated Net Profit</div>
+                    <div class="kpi-value text-success">{{ company.currency_symbol }}{{ "{:,.2f}".format(metrics.total_profit) }}</div>
+                </div>
+                <span class="card-icon-wrapper icon-chip-success"><i class="fas fa-wallet"></i></span>
+            </div>
+            <div class="kpi-meta">Based on recorded costs</div>
+        </div>
+    </div>
+</div>
+
+<!-- Operational Counters -->
+<div class="row g-3 mb-4">
+    <div class="col-xl-3 col-6">
+        <div class="dashboard-card px-3 py-2 d-flex align-items-center justify-content-between">
+            <span class="text-xs fw-semibold text-uppercase text-muted">Invoices</span>
+            <span class="fs-5 fw-bold tabular-nums">{{ metrics.total_invoices }}</span>
+        </div>
+    </div>
+    <div class="col-xl-3 col-6">
+        <div class="dashboard-card px-3 py-2 d-flex align-items-center justify-content-between">
+            <span class="text-xs fw-semibold text-uppercase text-muted">Products</span>
+            <span class="fs-5 fw-bold tabular-nums">{{ metrics.total_products }}</span>
+        </div>
+    </div>
+    <div class="col-xl-3 col-6">
+        <div class="dashboard-card px-3 py-2 d-flex align-items-center justify-content-between">
+            <span class="text-xs fw-semibold text-uppercase text-muted">Customers</span>
+            <span class="fs-5 fw-bold tabular-nums">{{ metrics.total_customers }}</span>
+        </div>
+    </div>
+    <div class="col-xl-3 col-6">
+        <div class="dashboard-card px-3 py-2 d-flex align-items-center justify-content-between">
+            <span class="text-xs fw-semibold text-uppercase text-muted">Low Stock</span>
+            <span class="fs-5 fw-bold tabular-nums {% if metrics.low_stock_items > 0 %}text-danger{% else %}text-success{% endif %}">{{ metrics.low_stock_items }}</span>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="dashboard-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-semibold mb-0">Revenue (Last 6 Months)</h6>
+                <span class="text-xs text-muted">Monthly totals</span>
+            </div>
+            <div style="height: 280px;">
+                <canvas id="revenueChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="dashboard-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-semibold mb-0">Payment Methods</h6>
+                <span class="text-xs text-muted">Share</span>
+            </div>
+            <div style="height: 260px; display: flex; justify-content: center;">
+                <canvas id="paymentChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Transactions & Quick Actions -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-8">
+        <div class="dashboard-card h-100">
+            <div class="d-flex justify-content-between align-items-center px-3 px-md-4 py-3 border-bottom" style="border-color: var(--border-color) !important;">
+                <h6 class="fw-semibold mb-0">Recent Transactions</h6>
+                <a href="{{ url_for('reports.index') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-3 ps-md-4">Invoice</th>
+                            <th>Customer</th>
+                            <th>Date</th>
+                            <th class="text-end">Amount</th>
+                            <th class="text-center pe-3 pe-md-4">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in recent %}
+                        <tr>
+                            <td class="ps-3 ps-md-4 fw-semibold text-primary tabular-nums">{{ t.inv }}</td>
+                            <td>{{ t.customer }}</td>
+                            <td class="text-muted text-xs tabular-nums">{{ t.date }}</td>
+                            <td class="fw-semibold text-end tabular-nums">{{ company.currency_symbol }}{{ "{:,.2f}".format(t.amount) }}</td>
+                            <td class="text-center pe-3 pe-md-4">
+                                {% if t.status in ('Paid', 'PAID') %}
+                                    <span class="status-badge status-badge-success">Paid</span>
+                                {% elif t.status in ('Partially Paid', 'PARTIALLY PAID') %}
+                                    <span class="status-badge status-badge-warning">Partial</span>
+                                {% else %}
+                                    <span class="status-badge status-badge-danger">Unpaid</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="5" class="text-center text-muted py-5">No transactions recorded yet.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="dashboard-card p-3 p-md-4 h-100">
+            <h6 class="fw-semibold mb-3">Quick Actions</h6>
+            <div class="d-grid gap-2">
+                <a href="{{ url_for('billing.index') }}" class="quick-action-link">
+                    <span class="card-icon-wrapper icon-chip-primary"><i class="fas fa-cash-register"></i></span>
+                    <div>
+                        <div class="fw-semibold text-sm">Point of Sale</div>
+                        <div class="text-xs text-muted">Create a new invoice</div>
+                    </div>
+                </a>
+                <a href="{{ url_for('products.index') }}" class="quick-action-link">
+                    <span class="card-icon-wrapper icon-chip-success"><i class="fas fa-box"></i></span>
+                    <div>
+                        <div class="fw-semibold text-sm">Products Catalog</div>
+                        <div class="text-xs text-muted">Add or update inventory</div>
+                    </div>
+                </a>
+                <a href="{{ url_for('customers.index') }}" class="quick-action-link">
+                    <span class="card-icon-wrapper icon-chip-warning"><i class="fas fa-user-plus"></i></span>
+                    <div>
+                        <div class="fw-semibold text-sm">Customers</div>
+                        <div class="text-xs text-muted">Manage client records</div>
+                    </div>
+                </a>
+                <a href="{{ url_for('settings.index') }}" class="quick-action-link">
+                    <span class="card-icon-wrapper icon-chip-neutral"><i class="fas fa-database"></i></span>
+                    <div>
+                        <div class="fw-semibold text-sm">Backup &amp; Settings</div>
+                        <div class="text-xs text-muted">Configure and protect data</div>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Top Selling Products -->
+{% if top_products %}
+<div class="row g-3">
+    <div class="col-12">
+        <div class="dashboard-card">
+            <div class="d-flex justify-content-between align-items-center px-3 px-md-4 py-3 border-bottom" style="border-color: var(--border-color) !important;">
+                <h6 class="fw-semibold mb-0">Top Selling Products</h6>
+                <a href="{{ url_for('products.index') }}" class="btn btn-sm btn-outline-secondary">View All</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th class="ps-3 ps-md-4" width="60">#</th>
+                            <th>Product</th>
+                            <th class="text-end">Qty Sold</th>
+                            <th class="text-end pe-3 pe-md-4">Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in top_products %}
+                        <tr>
+                            <td class="ps-3 ps-md-4 text-muted tabular-nums">{{ loop.index }}</td>
+                            <td class="fw-medium">{{ p.name }}</td>
+                            <td class="text-end tabular-nums">{{ p.qty_sold }}</td>
+                            <td class="fw-semibold text-end pe-3 pe-md-4 tabular-nums">{{ company.currency_symbol }}{{ "{:,.2f}".format(p.total_revenue) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const chartLabels = {{ chart_labels|safe }};
+    const chartData   = {{ chart_data|safe }};
+    const payLabels   = {{ pay_labels|safe }};
+    const payData     = {{ pay_data|safe }};
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const getChartColors = () => {
+            const isDark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+            return {
+                text: isDark ? '#94a3b8' : '#64748b',
+                grid: isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(15, 23, 42, 0.06)',
+                line: isDark ? '#3b82f6' : '#1d4ed8',
+                fill: isDark ? 'rgba(59, 130, 246, 0.10)' : 'rgba(29, 78, 216, 0.06)',
+                border: isDark ? '#111827' : '#ffffff',
+                empty: isDark ? '#1f2937' : '#e2e8f0'
+            };
+        };
+
+        const ctxRev = document.getElementById('revenueChart');
+        let revChart = null;
+
+        function renderRevenueChart() {
+            if (!ctxRev) return;
+            if (revChart) revChart.destroy();
+            const colors = getChartColors();
+            revChart = new Chart(ctxRev, {
+                type: 'line',
+                data: {
+                    labels: chartLabels.length ? chartLabels : ['No Data'],
+                    datasets: [{
+                        label: 'Revenue',
+                        data: chartData.length ? chartData : [0],
+                        borderColor: colors.line,
+                        backgroundColor: colors.fill,
+                        borderWidth: 2,
+                        pointRadius: 3,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: colors.line,
+                        pointBorderColor: colors.border,
+                        pointBorderWidth: 1.5,
+                        fill: true,
+                        tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            border: { display: false },
+                            ticks: { color: colors.text, font: { family: 'Inter', size: 11 } }
+                        },
+                        y: {
+                            grid: { color: colors.grid },
+                            border: { display: false },
+                            ticks: { color: colors.text, font: { family: 'Inter', size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+
+        const ctxPay = document.getElementById('paymentChart');
+        let payChart = null;
+
+        function renderPaymentChart() {
+            if (!ctxPay) return;
+            if (payChart) payChart.destroy();
+            const colors = getChartColors();
+            const hasData = payData.some(v => v > 0);
+            payChart = new Chart(ctxPay, {
+                type: 'doughnut',
+                data: {
+                    labels: hasData ? payLabels : ['No Sales Yet'],
+                    datasets: [{
+                        data: hasData ? payData : [1],
+                        backgroundColor: hasData ? ['#1d4ed8', '#15803d', '#b45309', '#475569'] : [colors.empty],
+                        borderColor: colors.border,
+                        borderWidth: 2,
+                        hoverOffset: 3
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '72%',
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: {
+                                color: colors.text,
+                                font: { family: 'Inter', size: 11 },
+                                padding: 16,
+                                usePointStyle: true,
+                                boxWidth: 8
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        renderRevenueChart();
+        renderPaymentChart();
+
+        window.addEventListener('themeChanged', () => {
+            renderRevenueChart();
+            renderPaymentChart();
+        });
+    });
+</script>
+{% endblock %}

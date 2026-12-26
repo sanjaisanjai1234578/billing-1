@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% if company.favicon_path %}
+    <link rel="icon" href="{{ url_for('uploaded_file', filename=company.favicon_path) }}">
+    {% endif %}
+    <title>{% block title %}Dashboard{% endblock %} - {{ company.company_name }}</title>
+
+    <!-- Prevent theme flash before first paint -->
+    <script>
+        (function() {
+            try {
+                var saved = localStorage.getItem('theme') || 'light';
+                document.documentElement.setAttribute('data-bs-theme', saved);
+            } catch (e) {}
+        })();
+    </script>
+
+    <!-- CSRF Token -->
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+
+    <!-- Bootstrap 5 -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- DataTables -->
+    <link rel="stylesheet" href="https://cdn.datatables.net/1.13.5/css/dataTables.bootstrap5.min.css">
+    <!-- SweetAlert2 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+    <!-- Custom Theme CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+
+    {% block extra_css %}{% endblock %}
+
+    {% if company.theme_colors %}
+    <style>
+        :root {
+            {% if company.theme_colors.primary %}
+            --primary: {{ company.theme_colors.primary }};
+            --bs-primary: {{ company.theme_colors.primary }};
+            {% endif %}
+        }
+        {% if company.theme_colors.sidebar %}
+        #sidebar-wrapper {
+            background-color: {{ company.theme_colors.sidebar }};
+        }
+        {% endif %}
+        {% if company.theme_colors.navbar %}
+        .topbar {
+            background-color: {{ company.theme_colors.navbar }};
+        }
+        {% endif %}
+    </style>
+    {% endif %}
+</head>
+<body>
+    <div id="wrapper">
+        <!-- Mobile Sidebar Overlay -->
+        <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+        <!-- Sidebar Navigation -->
+        <aside id="sidebar-wrapper" aria-label="Primary navigation">
+            <div class="sidebar-brand text-truncate" title="{{ company.company_name }}">
+                {% if company.logo_path %}
+                <img src="{{ url_for('uploaded_file', filename=company.logo_path) }}" alt="{{ company.company_name }}" class="company-logo-display">
+                {% else %}
+                <span class="brand-mark"><i class="fas fa-receipt"></i></span>
+                {% endif %}
+                <span class="text-truncate company-name-display">{{ company.company_name }}</span>
+            </div>
+
+            <div class="sidebar-section-label">Menu</div>
+            <ul class="sidebar-nav">
+                {% set active_page = request.endpoint %}
+                {% if sidebar_menus %}
+                    {% for menu in sidebar_menus %}
+                        {% set access = namespace(granted=false) %}
+                        {% if not menu.submenus %}
+                            {% if menu.access_modules %}
+                                {% for mod_name in menu.access_modules %}
+                                    {% if current_user.has_permission(mod_name) %}
+                                        {% set access.granted = true %}
+                                    {% endif %}
+                                {% endfor %}
+                            {% elif current_user.has_permission(menu.module) %}
+                                {% set access.granted = true %}
+                            {% endif %}
+                        {% else %}
+                            {% for sub in menu.submenus %}
+                                {% if current_user.has_permission(sub.module) %}
+                                    {% set access.granted = true %}
+                                {% endif %}
+                            {% endfor %}
+                        {% endif %}
+
+                        {% if access.granted %}
+                            {% if not menu.submenus %}
+                                {% set is_single_active = (active_page == menu.route) or (menu.active_endpoints and active_page in menu.active_endpoints) %}
+                                <li class="sidebar-nav-item">
+                                    <a href="{{ url_for(menu.route) if menu.route else '#' }}" class="sidebar-nav-link {% if is_single_active %}active{% endif %}">
+                                        <i class="{{ menu.icon }}"></i>
+                                        <span class="text-truncate">{{ menu.name }}</span>
+                                    </a>
+                                </li>
+                            {% else %}
+                                {% set ns = namespace(is_active=false) %}
+                                {% for sub in menu.submenus %}
+                                    {% if current_user.has_permission(sub.module) and active_page == sub.route %}
+                                        {% set ns.is_active = true %}
+                                    {% endif %}
+                                {% endfor %}
+                                <li class="sidebar-nav-item mt-1">
+                                    <a href="#submenu-{{ loop.index }}" data-bs-toggle="collapse" aria-expanded="{{ 'true' if ns.is_active else 'false' }}" class="sidebar-nav-link d-flex justify-content-between align-items-center {% if ns.is_active %}active{% endif %}">
+                                        <div class="d-flex align-items-center text-truncate">
+                                            <i class="{{ menu.icon }}"></i>
+                                            <span class="text-truncate">{{ menu.name }}</span>
+                                        </div>
+                                        <i class="fas fa-chevron-down transition-chevron {% if ns.is_active %}rotate-180{% endif %}"></i>
+                                    </a>
+                                    <ul class="collapse list-unstyled {{ 'show' if ns.is_active else '' }}" id="submenu-{{ loop.index }}">
+                                        {% for sub in menu.submenus %}
+                                        {% if current_user.has_permission(sub.module) %}
+                                        <li>
+                                            <a href="{{ url_for(sub.route) if sub.route else '#' }}" class="sidebar-nav-link {% if active_page == sub.route %}active{% endif %}">
+                                                <span class="text-truncate">{{ sub.name }}</span>
+                                            </a>
+                                        </li>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </ul>
+                                </li>
+                            {% endif %}
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+
+                <li class="sidebar-section-label mt-3">Account</li>
+                <li class="sidebar-nav-item">
+                    <a href="javascript:void(0)" onclick="confirmLogout()" class="sidebar-nav-link text-danger">
+                        <i class="fas fa-sign-out-alt"></i>
+                        <span>Sign Out</span>
+                    </a>
+                </li>
+            </ul>
+        </aside>
+
+        <!-- Main Page Content -->
+        <div id="page-content-wrapper">
+            <!-- Top Navigation Bar -->
+            <header class="topbar">
+                <div class="d-flex align-items-center gap-3 min-w-0">
+                    <button class="topbar-btn" id="sidebarToggle" aria-label="Toggle sidebar">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <span class="topbar-title d-none d-sm-inline text-truncate">{{ company.store_name or company.company_name }}</span>
+                </div>
+
+                <div class="topbar-actions">
+                    <div class="d-none d-md-block text-muted text-xs fw-medium me-2 tabular-nums" id="real-time-clock"></div>
+
+                    <button class="topbar-btn" id="themeToggle" title="Toggle Dark/Light Mode" aria-label="Toggle theme">
+                        <i class="fas fa-moon"></i>
+                    </button>
+
+                    <div class="dropdown">
+                        <button class="topbar-btn" title="Notifications" aria-label="Notifications" data-bs-toggle="dropdown" aria-expanded="false" id="notificationDropdownBtn">
+                            <i class="far fa-bell"></i>
+                            <span class="badge-notification d-none" id="notificationBadge">0</span>
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end mt-2 notification-dropdown" style="z-index: 1050;">
+                            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom" style="border-color: var(--border-color) !important;">
+                                <span class="fw-semibold text-sm">Notifications</span>
+                                <span class="status-badge status-badge-neutral" id="notificationHeaderBadge">0 New</span>
+                            </div>
+                            <div class="notification-list" id="notificationList" style="max-height: 320px; overflow-y: auto;">
+                                <div class="text-center p-4 text-muted text-sm">
+                                    <i class="fas fa-spinner fa-spin me-2"></i>Loading...
+                                </div>
+                            </div>
+                            <div class="d-flex justify-content-between px-3 py-2 border-top" style="border-color: var(--border-color) !important; background-color: var(--surface-subtle);">
+                                <a href="#" class="text-decoration-none text-muted text-xs fw-medium" onclick="markAllRead(event)">Mark all read</a>
+                                <a href="#" class="text-decoration-none text-danger text-xs fw-medium" onclick="clearAllNotifications(event)">Clear all</a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="topbar-divider d-none d-sm-block"></div>
+
+                    <div class="dropdown">
+                        <div class="user-profile" data-bs-toggle="dropdown" aria-expanded="false">
+                            <div class="user-avatar">
+                                {{ current_user.username[0]|upper if current_user.is_authenticated else 'G' }}
+                            </div>
+                            <div class="d-none d-md-block">
+                                <div class="fw-semibold text-sm" style="line-height: 1.2;">{{ current_user.username if current_user.is_authenticated else 'Guest' }}</div>
+                                <div class="text-xs text-muted">{{ current_user.role if current_user.is_authenticated else 'Visitor' }}</div>
+                            </div>
+                            <i class="fas fa-chevron-down text-xs text-muted ms-1"></i>
+                        </div>
+                        <ul class="dropdown-menu dropdown-menu-end mt-2">
+                            <li><a class="dropdown-item" href="{{ url_for('profile.index') }}"><i class="far fa-user me-2 text-muted"></i>Profile</a></li>
+                            <li><a class="dropdown-item" href="{{ url_for('settings.index') }}"><i class="fas fa-cog me-2 text-muted"></i>Settings</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-danger" href="javascript:void(0)" onclick="confirmLogout()"><i class="fas fa-sign-out-alt me-2"></i>Sign Out</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Main Workspace Container -->
+            <main class="container-fluid p-3 p-md-4">
+                <!-- Flask Flashed Messages handled via SweetAlert in JS -->
+                <div id="flash-messages" class="d-none">
+                    {% with messages = get_flashed_messages(with_categories=true) %}
+                        {% if messages %}
+                            {% for category, message in messages %}
+                                <span class="flash-msg" data-category="{{ category }}" data-message="{{ message }}"></span>
+                            {% endfor %}
+                        {% endif %}
+                    {% endwith %}
+                </div>
+
+                {% block content %}{% endblock %}
+            </main>
+
+            <!-- Footer -->
+            <footer class="app-footer">
+                <span>&copy; 2026 {{ company.company_name }}. All rights reserved.</span>
+                <span>Billing &amp; Inventory Management</span>
+            </footer>
+        </div>
+    </div>
+
+    {% block modals %}{% endblock %}
+
+    <!-- Core Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.5/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.5/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- Custom Scripts -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+
+    <!-- Security & Session Logic -->
+    <script>
+        $.ajaxSetup({
+            beforeSend: function(xhr, settings) {
+                if (!/^(GET|HEAD|OPTIONS|TRACE)$/i.test(settings.type) && !this.crossDomain) {
+                    xhr.setRequestHeader("X-CSRFToken", $('meta[name="csrf-token"]').attr('content'));
+                }
+            }
+        });
+
+        {% if current_user.is_authenticated %}
+        {% set timeout_mins = company.session_timeout | default(15) | int %}
+        {% set warning_secs = company.warning_countdown | default(60) | int %}
+
+        {% if timeout_mins > 0 %}
+        let idleTimer;
+        let warningTimer;
+        let countdownInterval;
+        let timeRemaining = {{ warning_secs }};
+
+        const IDLE_TIMEOUT = {{ timeout_mins }} * 60 * 1000;
+        const WARNING_TIME = Math.max(0, IDLE_TIMEOUT - ({{ warning_secs }} * 1000));
+        let swalInstance = null;
+
+        function resetTimer() {
+            clearTimeout(idleTimer);
+            clearTimeout(warningTimer);
+            clearInterval(countdownInterval);
+            timeRemaining = {{ warning_secs }};
+
+            if (swalInstance && Swal.isVisible()) {
+                Swal.close();
+            }
+
+            warningTimer = setTimeout(showSessionWarning, WARNING_TIME);
+            idleTimer = setTimeout(logoutUserAuto, IDLE_TIMEOUT);
+        }
+
+        function showSessionWarning() {
+            if (Swal.isVisible()) return;
+            timeRemaining = {{ warning_secs }};
+
+            swalInstance = Swal.fire({
+                title: 'Session expiring soon',
+                html: 'You have been inactive. Your session will end in <strong class="tabular-nums text-danger" id="swal-countdown">' + timeRemaining + '</strong> seconds.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#1d4ed8',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Continue Session',
+                cancelButtonText: 'Sign Out',
+                allowOutsideClick: false,
+                allowEscapeKey: false,
+                didOpen: () => {
+                    const timerDisplay = Swal.getHtmlContainer().querySelector('#swal-countdown');
+                    countdownInterval = setInterval(() => {
+                        timeRemaining--;
+                        if (timerDisplay) timerDisplay.textContent = timeRemaining;
+                        if (timeRemaining <= 0) {
+                            clearInterval(countdownInterval);
+                            logoutUserAuto();
+                        }
+                    }, 1000);
+                },
+                willClose: () => {
+                    clearInterval(countdownInterval);
+                }
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.post("{{ url_for('auth.keep_alive') }}", function() {
+                        resetTimer();
+                    });
+                } else if (result.dismiss === Swal.DismissReason.cancel) {
+                    logoutUser();
+                }
+            });
+        }
+
+        function logoutUserAuto() {
+            window.location.href = "{{ url_for('auth.logout_auto') }}";
+        }
+        {% else %}
+        function resetTimer() {}
+        {% endif %}
+
+        function confirmLogout() {
+            Swal.fire({
+                title: 'Sign out?',
+                text: 'Are you sure you want to end your current session?',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#b91c1c',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Sign Out',
+                cancelButtonText: 'Cancel'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    logoutUser();
+                }
+            });
+        }
+
+        function logoutUser() {
+            window.location.href = "{{ url_for('auth.logout') }}";
+        }
+
+        let isThrottled = false;
+        $(document).on('mousemove mousedown keypress touchstart scroll', function(e) {
+            if ($(e.target).closest('.swal2-container').length) return;
+            if (!isThrottled) {
+                if (!swalInstance || !Swal.isVisible()) {
+                    resetTimer();
+                }
+                isThrottled = true;
+                setTimeout(() => { isThrottled = false; }, 1000);
+            }
+        });
+
+        const originalFetch = window.fetch;
+        window.fetch = function() {
+            if (!swalInstance || !Swal.isVisible()) resetTimer();
+            return originalFetch.apply(this, arguments);
+        };
+        $(document).ajaxComplete(function(event, xhr, settings) {
+            if (settings.url !== "{{ url_for('auth.keep_alive') }}" && (!swalInstance || !Swal.isVisible())) {
+                resetTimer();
+            }
+        });
+
+        resetTimer();
+
+        // Notifications AJAX Polling (safe DOM rendering — no raw HTML injection)
+        function fetchNotifications() {
+            $.ajax({
+                url: "{{ url_for('notifications.get_notifications') }}",
+                type: "GET",
+                success: function(res) {
+                    if (res && res.success) {
+                        updateNotificationUI(res.unread_count || 0, res.notifications || []);
+                    }
+                }
+            });
+        }
+
+        function isSafeActionUrl(url) {
+            if (!url || url === 'null') return false;
+            return url.startsWith('/') && !url.startsWith('//');
+        }
+
+        function updateNotificationUI(unreadCount, notifications) {
+            const badge = document.getElementById('notificationBadge');
+            const headerBadge = document.getElementById('notificationHeaderBadge');
+            if (unreadCount > 0) {
+                badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+                badge.classList.remove('d-none');
+                headerBadge.textContent = unreadCount + ' New';
+            } else {
+                badge.classList.add('d-none');
+                headerBadge.textContent = '0 New';
+            }
+
+            const list = document.getElementById('notificationList');
+            list.replaceChildren();
+
+            if (!notifications.length) {
+                const empty = document.createElement('div');
+                empty.className = 'text-center p-4 text-muted text-sm';
+                const icon = document.createElement('i');
+                icon.className = 'far fa-bell-slash fs-5 mb-2 d-block opacity-50';
+                const text = document.createElement('span');
+                text.textContent = 'No notifications';
+                empty.append(icon, text);
+                list.appendChild(empty);
+                return;
+            }
+
+            notifications.forEach(n => {
+                const item = document.createElement('a');
+                item.href = '#';
+                item.className = 'dropdown-item d-flex align-items-start gap-2 p-3 notification-item text-wrap' + (n.is_read ? '' : ' is-unread');
+                item.addEventListener('click', function(e) {
+                    handleNotificationClick(e, n.id, n.action_url || '');
+                });
+
+                const iconWrap = document.createElement('div');
+                iconWrap.className = 'notification-icon';
+                const iconEl = document.createElement('i');
+                iconEl.className = n.icon || 'fas fa-bell';
+                iconWrap.appendChild(iconEl);
+
+                const body = document.createElement('div');
+                body.className = 'flex-grow-1 min-w-0';
+
+                const title = document.createElement('div');
+                title.className = 'text-sm fw-semibold' + (n.is_read ? ' text-muted' : '');
+                title.textContent = n.title || 'Notification';
+
+                const message = document.createElement('div');
+                message.className = 'text-xs text-muted mt-1';
+                message.textContent = n.message || '';
+
+                const time = document.createElement('div');
+                time.className = 'text-xs text-muted mt-1 opacity-75 tabular-nums';
+                time.textContent = n.created_at || '';
+
+                body.append(title, message, time);
+                item.append(iconWrap, body);
+                list.appendChild(item);
+            });
+        }
+
+        window.handleNotificationClick = function(e, notifId, actionUrl) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            $.post("/notifications/read/" + encodeURIComponent(notifId), function() {
+                if (isSafeActionUrl(actionUrl)) {
+                    window.location.href = actionUrl;
+                } else {
+                    fetchNotifications();
+                }
+            });
+        };
+
+        window.markAllRead = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            $.post("{{ url_for('notifications.read_all') }}", fetchNotifications);
+        };
+
+        window.clearAllNotifications = function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            $.post("{{ url_for('notifications.clear_all') }}", fetchNotifications);
+        };
+
+        fetchNotifications();
+        setInterval(fetchNotifications, 10000);
+        {% endif %}
+    </script>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
